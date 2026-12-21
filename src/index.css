@@ -1,0 +1,300 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-sans: "DM Sans", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0b0e13;
+    font-family: var(--font-sans);
+    color: #e4e7ec;
+  }
+}
+
+/* Neve / Universal Audio inspired slate, walnut & champagne studio console chassis */
+.chassis-bg {
+  background-color: #0e1219;
+  background-image:
+    radial-gradient(ellipse 85% 42% at 50% 0%, rgba(235, 198, 134, 0.095), transparent 64%),
+    radial-gradient(ellipse 60% 35% at 15% 100%, rgba(124, 78, 42, 0.1), transparent 65%),
+    radial-gradient(ellipse 60% 35% at 85% 100%, rgba(124, 78, 42, 0.1), transparent 65%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #1d232d 0%, #141922 46%, #0c1016 100%);
+}
+
+/* Warm oiled studio walnut side cheeks & trim accents */
+.walnut-cheek {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 214, 165, 0.04) 0px,
+      rgba(0, 0, 0, 0.14) 3px,
+      transparent 6px,
+      rgba(90, 52, 26, 0.12) 11px
+    ),
+    linear-gradient(90deg, #2b1a10 0%, #4a2e1c 36%, #3a2315 72%, #20120a 100%);
+  box-shadow:
+    inset 1px 0 0 rgba(255, 220, 175, 0.16),
+    inset -1px 0 0 rgba(0, 0, 0, 0.72);
+}
+
+/* Brushed dark slate rack faceplate with machined champagne top highlight */
+.rack-panel {
+  background:
+    radial-gradient(ellipse 90% 25% at 50% 0%, rgba(242, 215, 156, 0.045), transparent 70%),
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 2px
+    ),
+    linear-gradient(180deg, #252c38 0%, #1a202a 50%, #12171f 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 222, 176, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.8),
+    0 14px 32px rgba(0, 0, 0, 0.62);
+}
+
+/* Recessed console well / bezel */
+.bezel-recess {
+  background: linear-gradient(180deg, #0b0f15 0%, #121822 100%);
+  box-shadow:
+    inset 0 3px 9px rgba(0, 0, 0, 0.88),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.72),
+    0 1px 0 rgba(242, 215, 156, 0.09);
+}
+
+/* Champagne brushed logo filter for transparent black vector mark */
+.mst-logo-champagne {
+  filter: invert(1) sepia(0.42) saturate(1.45) hue-rotate(355deg) brightness(1.04)
+    drop-shadow(0 0 10px rgba(242, 215, 156, 0.38));
+}
+
+/* Micro-grain brushed metal & powder-coat surface noise overlay */
+.micro-grain {
+  position: relative;
+}
+.micro-grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0.08;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+/* Enclosure finishes for Custom Pedal Builder & board custom stompboxes */
+.finish-raw-aluminum {
+  background:
+    radial-gradient(ellipse 92% 40% at 50% 4%, rgba(255, 255, 255, 0.58), transparent 64%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.05) 0px,
+      rgba(0, 0, 0, 0.03) 1px,
+      rgba(255, 255, 255, 0.03) 2px,
+      transparent 4px
+    ),
+    linear-gradient(180deg, #dde2e8 0%, #c5ccd4 36%, #aeb6c0 74%, #919aa6 100%);
+}
+
+.finish-powder-charcoal {
+  background:
+    radial-gradient(ellipse 90% 38% at 50% 3%, rgba(255, 255, 255, 0.14), transparent 62%),
+    linear-gradient(180deg, #353e4c 0%, #252c37 45%, #191e26 100%);
+}
+
+.finish-powder-oxblood {
+  background:
+    radial-gradient(ellipse 90% 38% at 50% 3%, rgba(255, 210, 210, 0.18), transparent 62%),
+    linear-gradient(180deg, #8f2d30 0%, #6e2022 48%, #4c1416 100%);
+}
+
+.finish-powder-green {
+  background:
+    radial-gradient(ellipse 90% 38% at 50% 3%, rgba(205, 255, 220, 0.16), transparent 62%),
+    linear-gradient(180deg, #317442 0%, #245831 48%, #183d22 100%);
+}
+
+.finish-powder-cobalt {
+  background:
+    radial-gradient(ellipse 90% 38% at 50% 3%, rgba(190, 225, 255, 0.18), transparent 62%),
+    linear-gradient(180deg, #27568a 0%, #1d416a 48%, #132c49 100%);
+}
+
+.finish-powder-cream {
+  background:
+    radial-gradient(ellipse 90% 38% at 50% 3%, rgba(255, 255, 255, 0.5), transparent 62%),
+    linear-gradient(180deg, #ece4d2 0%, #dcd2bc 48%, #c4b89e 100%);
+}
+
+.finish-relic-patina {
+  background:
+    radial-gradient(ellipse 65% 42% at 22% 16%, rgba(255, 240, 200, 0.28), transparent 62%),
+    radial-gradient(ellipse 55% 40% at 84% 80%, rgba(56, 40, 24, 0.45), transparent 65%),
+    repeating-linear-gradient(
+      92deg,
+      rgba(255, 255, 255, 0.04) 0px,
+      rgba(0, 0, 0, 0.05) 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #a69577 0%, #89775b 50%, #685943 100%);
+}
+
+/* Brushed raw die-cast aluminum enclosure (legacy alias + chamfered shadow) */
+.aluminum-enclosure {
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.55),
+    inset 0 -5px 10px rgba(10, 14, 20, 0.62),
+    inset 3px 0 4px rgba(255, 255, 255, 0.25),
+    inset -3px 0 4px rgba(10, 14, 20, 0.36),
+    0 26px 46px rgba(0, 0, 0, 0.78),
+    0 8px 16px rgba(0, 0, 0, 0.62);
+}
+
+/* Amp head tolex grain */
+.amp-tolex {
+  background-image:
+    radial-gradient(circle at 2px 2px, rgba(255, 255, 255, 0.05) 1px, transparent 1.5px),
+    radial-gradient(circle at 6px 6px, rgba(0, 0, 0, 0.32) 1px, transparent 1.5px);
+  background-size: 8px 8px;
+}
+
+/* Speaker cabinet woven grille cloth */
+.cab-grille {
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      rgba(220, 205, 175, 0.16) 0px,
+      rgba(220, 205, 175, 0.16) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(0, 0, 0, 0.42) 0px,
+      rgba(0, 0, 0, 0.42) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+/* Anodized extruded aluminum pedalboard deck rail */
+.pedal-rail {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      transparent 2px,
+      rgba(0, 0, 0, 0.04) 4px
+    ),
+    linear-gradient(180deg, #353d49 0%, #242b35 22%, #181d25 65%, #2a323e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.78),
+    0 8px 18px rgba(0, 0, 0, 0.62);
+}
+
+/* Stompbox grounded contact shadow + die-cast chamfered sheen */
+.stomp-chassis {
+  background-image:
+    radial-gradient(ellipse 86% 30% at 50% 0%, rgba(255, 255, 255, 0.24), transparent 64%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, transparent 25%, rgba(0, 0, 0, 0.22) 100%);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.34),
+    inset 0 -4px 7px rgba(0, 0, 0, 0.58),
+    inset 1.5px 0 1.5px rgba(255, 255, 255, 0.16),
+    inset -1.5px 0 2px rgba(0, 0, 0, 0.42),
+    0 20px 30px rgba(0, 0, 0, 0.76),
+    0 5px 10px rgba(0, 0, 0, 0.64);
+}
+
+/* Warm amber title glow */
+.title-glow {
+  text-shadow:
+    0 0 18px rgba(251, 191, 36, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.95);
+}
+
+/* Custom thin dark hardware scrollbar */
+.hw-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 6px;
+}
+.hw-scroll::-webkit-scrollbar-track {
+  background: #0f1319;
+  border-radius: 3px;
+}
+.hw-scroll::-webkit-scrollbar-thumb {
+  background: #333c4a;
+  border-radius: 3px;
+}
+.hw-scroll::-webkit-scrollbar-thumb:hover {
+  background: #4d5a6d;
+}
+
+/* Recessed digital readout */
+.lcd-recess {
+  background: linear-gradient(180deg, #090c11 0%, #11161e 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.88),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Machined tactile hardware buttons */
+.hw-btn {
+  background: linear-gradient(180deg, #353d4c 0%, #242a35 55%, #1a1f28 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    0 3px 6px rgba(0, 0, 0, 0.5);
+}
+.hw-btn:hover {
+  background: linear-gradient(180deg, #3f4859 0%, #2c3340 55%, #202631 100%);
+}
+.hw-btn:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.78),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.hw-btn-amber {
+  background: linear-gradient(180deg, #7d613a 0%, #5c4527 55%, #44321c 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 226, 170, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 3px 8px rgba(0, 0, 0, 0.52);
+}
+.hw-btn-amber:hover {
+  background: linear-gradient(180deg, #8e6f44 0%, #6a502d 55%, #4f3a21 100%);
+}
+
+.hw-btn-green {
+  background: linear-gradient(180deg, #4b7044 0%, #355230 55%, #263d23 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(190, 245, 175, 0.32),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 3px 8px rgba(0, 0, 0, 0.52);
+}
+.hw-btn-green:hover {
+  background: linear-gradient(180deg, #57824f 0%, #3f6139 55%, #2e492a 100%);
+}

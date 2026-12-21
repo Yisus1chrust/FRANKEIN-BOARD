@@ -1,0 +1,6 @@
+{
+  "name": "FRANKEIN-BOARD",
+  "description": "Custom Pedalboard, Modular Hybrid Rig & Enclosure Builder by Modular Sound Technologies with Web Audio API multiband DSP and JUCE 8 C++ handoff skeleton.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
