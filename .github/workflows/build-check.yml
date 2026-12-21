@@ -2,119 +2,118 @@ name: FRANKEIN-BOARD native bundles
 
 on:
   pull_request:
-      branches: [main]
-        push:
-            branches: [main]
-                tags: ['v*']
-                  workflow_dispatch:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
 
-                  permissions:
-                    contents: read
+permissions:
+  contents: read
 
-                    jobs:
-                      build:
-                          strategy:
-                                fail-fast: false
-                                      matrix:
-                                        os: [ubuntu-24.04, windows-2022, macos-15]
-                                            runs-on: ${{ matrix.os }}
-                                                defaults:
-                                                  run:
-                                                          shell: bash
-                                                              steps:
-                                                                - name: Require macOS signing credentials before building
-                                                                          if: runner.os == 'macOS'
-                                                                          env:
-                                                                            MACOS_CERTS_P12_BASE64: ${{ secrets.MACOS_CERTS_P12_BASE64 }}
-                                                                                      MACOS_CERTS_PASSWORD: ${{ secrets.MACOS_CERTS_PASSWORD }}
-                                                                                      APPLE_ID: ${{ secrets.APPLE_ID }}
-                                                                                      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-                                                                                      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-                                                                                    run: |
-                                                                                        missing=''
-                                                                                                  for key in MACOS_CERTS_P12_BASE64 MACOS_CERTS_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
-                                                                                                    if [[ -z ${!key:-} ]]; then missing="$missing $key"; fi
-                                                                                                  done
-                                                                                                  if [[ -n $missing ]]; then echo "::error::Missing required macOS signing secrets:$missing"; exit 1; fi
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require macOS signing credentials before building
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTS_P12_BASE64: ${{ secrets.MACOS_CERTS_P12_BASE64 }}
+          MACOS_CERTS_PASSWORD: ${{ secrets.MACOS_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=''
+          for key in MACOS_CERTS_P12_BASE64 MACOS_CERTS_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z ${!key:-} ]]; then missing="$missing $key"; fi
+          done
+          if [[ -n $missing ]]; then echo "::error::Missing required macOS signing secrets:$missing"; exit 1; fi
 
-                                                                                              - uses: actions/checkout@v5
-                                                                                                with:
-                                                                                                  persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
-                                                                                              - uses: actions/setup-node@v5
-                                                                                                with:
-                                                                                                  node-version: 24
-                                                                                                  cache: npm
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
 
-                                                                                              - name: Install web dependencies
-                                                                                                run: npm ci
+      - name: Install web dependencies
+        run: npm ci
 
-                                                                                              - name: Validate TypeScript and build web UI bundle
-                                                                                                run: |
-                                                                                                  npm run lint
-                                                                                                  npm run build
+      - name: Validate TypeScript and build web UI bundle
+        run: |
+          npm run lint
+          npm run build
 
-                                                                                              - name: Upload Web UI Dist for JUCE WebView Embedding
-                                                                                                uses: actions/upload-artifact@v5
-                                                                                                with:
-                                                                                                  name: frankein-board-webui
-                                                                                                  path: dist/
-                                                                                                  if-no-files-found: error
+      - name: Upload Web UI Dist for JUCE WebView Embedding
+        uses: actions/upload-artifact@v5
+        with:
+          name: frankein-board-webui
+          path: dist/
+          if-no-files-found: error
 
-                                                                                              - name: Linux headers
-                                                                                                if: runner.os == 'Linux'
-                                                                                                run: |
-                                                                                                  sudo apt-get update
-                                                                                                  sudo apt-get install -y libasound2-dev libfreetype6-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Linux headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype6-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev libgtk-3-dev libwebkit2gtk-4.1-dev
 
-                                                                                              - name: WebView2 SDK
-                                                                                                if: runner.os == 'Windows'
-                                                                                                run: nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory sdk -NonInteractive
+      - name: WebView2 SDK
+        if: runner.os == 'Windows'
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory sdk -NonInteractive
 
-                                                                                              - name: Configure and build JUCE native targets
-                                                                                                run: |
-                                                                                                  args=()
-                                                                                                  targets=(FrankeinBoard_VST3)
-                                                                                                  case "$RUNNER_OS" in
-                                                                                                    Windows) args=(-A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$GITHUB_WORKSPACE/sdk");;
-                                                                                                    macOS) args=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0); targets+=(FrankeinBoard_AU FrankeinBoard_Standalone);;
-                                                                                                  esac
-                                                                                                  cmake -S native/juce -B build -DCMAKE_BUILD_TYPE=Release "${args[@]}"
-                                                                                                  cmake --build build --config Release --parallel 2 --target "${targets[@]}"
+      - name: Configure and build JUCE native targets
+        run: |
+          args=()
+          targets=(FrankeinBoard_VST3)
+          case "$RUNNER_OS" in
+            Windows) args=(-A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$GITHUB_WORKSPACE/sdk");;
+            macOS) args=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0); targets+=(FrankeinBoard_AU FrankeinBoard_Standalone);;
+          esac
+          cmake -S native/juce -B build -DCMAKE_BUILD_TYPE=Release "${args[@]}"
+          cmake --build build --config Release --parallel 2 --target "${targets[@]}"
 
-                                                                                              - name: Stage VST3 only
-                                                                                                if: runner.os != 'macOS'
-                                                                                                run: bash packaging/archive.sh build/FrankeinBoard_artefacts/Release "$RUNNER_OS"
+      - name: Stage VST3 only
+        if: runner.os != 'macOS'
+        run: bash packaging/archive.sh build/FrankeinBoard_artefacts/Release "$RUNNER_OS"
 
-                                                                                              - name: Sign, notarize and build macOS installer
-                                                                                                if: runner.os == 'macOS'
-                                                                                                env:
-                                                                                                  MACOS_CERTS_P12_BASE64: ${{ secrets.MACOS_CERTS_P12_BASE64 }}
-                                                                                                  MACOS_CERTS_PASSWORD: ${{ secrets.MACOS_CERTS_PASSWORD }}
-                                                                                                  APPLE_ID: ${{ secrets.APPLE_ID }}
-                                                                                                  APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-                                                                                                  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-                                                                                                run: bash packaging/archive.sh build/FrankeinBoard_artefacts/Release macOS
+      - name: Sign, notarize and build macOS installer
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTS_P12_BASE64: ${{ secrets.MACOS_CERTS_P12_BASE64 }}
+          MACOS_CERTS_PASSWORD: ${{ secrets.MACOS_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash packaging/archive.sh build/FrankeinBoard_artefacts/Release macOS
 
-                                                                                              - name: Restore keychains and remove signing material
-                                                                                                if: always() && runner.os == 'macOS' && hashFiles('packaging/macos-sign-notarize.sh') != ''
-                                                                                                run: bash packaging/macos-sign-notarize.sh --cleanup
+      - name: Restore keychains and remove signing material
+        if: always() && runner.os == 'macOS' && hashFiles('packaging/macos-sign-notarize.sh') != ''
+        run: bash packaging/macos-sign-notarize.sh --cleanup
 
-                                                                                              - name: Upload only verified macOS distributions
-                                                                                                if: success() && runner.os == 'macOS'
-                                                                                                uses: actions/upload-artifact@v6
-                                                                                                with:
-                                                                                                  name: FRANKEIN-BOARD-macOS-Signed-Installer
-                                                                                                  path: |
-                                                                                                    macos-signed/FRANKEIN-BOARD-macOS-Installer.pkg
-                                                                                                    macos-signed/FRANKEIN-BOARD-macOS-Manual-Install.zip
-                                                                                                  if-no-files-found: error
+      - name: Upload only verified macOS distributions
+        if: success() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v6
+        with:
+          name: FRANKEIN-BOARD-macOS-Signed-Installer
+          path: |
+            macos-signed/FRANKEIN-BOARD-macOS-Installer.pkg
+            macos-signed/FRANKEIN-BOARD-macOS-Manual-Install.zip
+          if-no-files-found: error
 
-                                                                                              - name: Upload Linux/Windows bundles
-                                                                                                uses: actions/upload-artifact@v5
-                                                                                                if: runner.os != 'macOS'
-                                                                                                with:
-                                                                                                  name: FRANKEIN-BOARD-${{ runner.os }}
-                                                                                                  path: dist-release/*.zip
-                                                                                                  if-no-files-found: error
-                                                                                        
+      - name: Upload Linux/Windows bundles
+        uses: actions/upload-artifact@v5
+        if: runner.os != 'macOS'
+        with:
+          name: FRANKEIN-BOARD-${{ runner.os }}
+          path: dist-release/*.zip
+          if-no-files-found: error
