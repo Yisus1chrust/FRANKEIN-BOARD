@@ -41,6 +41,62 @@ import { TopBar } from './ui/TopBar';
 const STAGE_W = 1600;
 const STAGE_H = 900;
 
+declare global {
+  interface Window {
+    __JUCE__?: {
+      setParameter?: (apvtsId: string, value: number, smoothingMs?: number) => void;
+      syncState?: (payload: string) => void;
+    };
+    __FRANKEIN_WEB__?: {
+      applyPreset?: (preset: FrankeinBoardPreset) => void;
+      getPreset?: () => FrankeinBoardPreset;
+    };
+  }
+}
+
+function buildApvtsMap(
+  rig: FrankeinBoardPreset,
+  workbench: CustomPedalDefinition,
+): Record<string, number> {
+  const map: Record<string, number> = {
+    'global.inputGainDb': rig.global.inputGainDb,
+    'global.masterMix': rig.global.masterMix,
+    'global.outputTrimDb': rig.global.outputTrimDb,
+    'global.bpm': rig.global.bpm,
+    'global.oversampling': rig.global.oversampling === 'hq4x' ? 1 : 0,
+    'global.ecoShedEnabled': rig.global.ecoShedEnabled ? 1 : 0,
+    'global.limiterEnabled': rig.global.limiterEnabled ? 1 : 0,
+    'global.limiterCeilingDb': rig.global.limiterCeilingDb,
+    'global.lrBalance': rig.global.lrBalance,
+    'global.dcBlockEnabled': rig.global.dcBlockEnabled ? 1 : 0,
+    'global.monoBelowHz': rig.global.monoBelowHz,
+    'workbench.engaged': workbench.engaged ? 1 : 0,
+  };
+
+  for (let i = 0; i < 6; i++) {
+    const knob = workbench.assignedKnobs[i];
+    map[`workbench.knob${i}.value`] = knob?.value ?? 0;
+    map[`workbench.knob${i}.depth`] = knob?.depth ?? 0;
+    map[`workbench.knob${i}.smoothingMs`] = knob?.smoothingMs ?? 18;
+  }
+  for (let i = 0; i < 3; i++) {
+    const sw = workbench.assignedSwitches[i];
+    map[`workbench.switch${i}.activeIndex`] = sw?.activeIndex ?? 0;
+  }
+
+  rig.chain.forEach((unit, idx) => {
+    const base = `chain.${idx}`;
+    map[`${base}.bypassed`] = unit.bypassed ? 1 : 0;
+    map[`${base}.primary`] = unit.params.primary;
+    map[`${base}.tone`] = unit.params.tone;
+    map[`${base}.level`] = unit.params.level;
+    map[`${base}.mix`] = unit.params.mix;
+    map[`${base}.mode`] = unit.params.mode;
+  });
+
+  return map;
+}
+
 function clonePreset(p: FrankeinBoardPreset): FrankeinBoardPreset {
   return JSON.parse(JSON.stringify(p)) as FrankeinBoardPreset;
 }
@@ -80,6 +136,7 @@ export default function App() {
   const [telemetry, setTelemetry] = useState<EngineTelemetry>(() =>
     audioEngine.getTelemetry(),
   );
+  const apvtsPrevRef = useRef<Record<string, number>>({});
 
   const customPedalsById = useMemo<Record<string, CustomPedalDefinition>>(() => {
     const map: Record<string, CustomPedalDefinition> = {
@@ -123,6 +180,33 @@ export default function App() {
   useEffect(() => {
     audioEngine.applyRigState(rig, customPedalsById, 0.018);
   }, [rig, customPedalsById]);
+
+  // JUCE bridge sync for host automation + preset recall
+  useEffect(() => {
+    const map = buildApvtsMap(rig, workbench);
+    const bridge = window.__JUCE__;
+    bridge?.syncState?.(JSON.stringify({ rig, workbench, apvts: map }));
+    if (bridge?.setParameter) {
+      for (const [id, value] of Object.entries(map)) {
+        if (apvtsPrevRef.current[id] !== value) {
+          bridge.setParameter(id, value, 18);
+        }
+      }
+    }
+    apvtsPrevRef.current = map;
+  }, [rig, workbench]);
+
+  useEffect(() => {
+    window.__FRANKEIN_WEB__ = {
+      applyPreset: (incoming) => {
+        setRig(clonePreset(incoming));
+      },
+      getPreset: () => rig,
+    };
+    return () => {
+      delete window.__FRANKEIN_WEB__;
+    };
+  }, [rig]);
 
   // Poll VU meter, CPU usage, and limiter gain reduction
   useEffect(() => {

@@ -3,7 +3,7 @@
 This contract defines how the React/Vite UI in `src/` connects cleanly to JUCE 8 `WebBrowserComponent` (`juce_gui_extra`) during native VST3 / AU / Standalone compilation in Abacus AI.
 
 ## 1. State Serialization
-- Single deterministic JSON schema: `FrankeinBoardPreset` (`schemaVersion: "2.5.0"`).
+- Single deterministic JSON schema: `FrankeinBoardPreset` (`schemaVersion: "3.0.0"`).
 - In web prototype mode, state persists via `localStorage` (`src/state/storage.ts`).
 - In JUCE 8 native mode, `window.__JUCE__` native functions override storage hooks to forward APVTS XML / ValueTree blobs to `getStateInformation()` and `setStateInformation()`.
 

@@ -300,22 +300,33 @@ function buildUnitDspNode(
     const hpf = ctx.createBiquadFilter();
     const peak = ctx.createBiquadFilter();
     const shelf = ctx.createBiquadFilter();
+    const hiCut = ctx.createBiquadFilter();
+    const trim = ctx.createGain();
+    const loadingNorm = Math.max(0, Math.min(1, primary));
+    const resonanceNorm = Math.max(0, Math.min(1, tone));
+
     hpf.type = 'highpass';
     hpf.frequency.value = spec.hpfHz;
     peak.type = 'peaking';
-    peak.frequency.value = Math.max(120, Math.min(10000, spec.peakHz * (0.72 + primary * 0.56)));
-    peak.Q.value = Math.max(0.5, spec.peakQ * (0.65 + tone * 0.9));
-    peak.gain.value = spec.peakGainDb + (tone - 0.5) * 4;
+    peak.frequency.value = Math.max(120, Math.min(10000, spec.peakHz * (0.72 + loadingNorm * 0.56)));
+    peak.Q.value = Math.max(0.5, spec.peakQ * (0.65 + resonanceNorm * 0.9));
+    peak.gain.value = spec.peakGainDb + (resonanceNorm - 0.5) * 4;
     shelf.type = 'highshelf';
     shelf.frequency.value = spec.highShelfHz;
-    shelf.gain.value = spec.highShelfDb + (primary - 0.5) * 3.5;
+    shelf.gain.value = spec.highShelfDb + (loadingNorm - 0.5) * 3.5;
+    hiCut.type = 'lowpass';
+    hiCut.frequency.value = Math.max(1800, Math.min(18000, spec.highShelfHz * (0.8 + loadingNorm * 0.45)));
+    hiCut.Q.value = 0.707 + resonanceNorm * 0.55;
+    trim.gain.value = Math.pow(10, (spec.outputTrimDb + (mode - 1) * 0.6) / 20);
 
     input.connect(hpf);
     hpf.connect(peak);
     peak.connect(shelf);
-    shelf.connect(wetGain);
+    shelf.connect(hiCut);
+    hiCut.connect(trim);
+    trim.connect(wetGain);
     wetGain.connect(output);
-    disposables.push(hpf, peak, shelf);
+    disposables.push(hpf, peak, shelf, hiCut, trim);
   } else if (arch === 'tube' || arch === 'amp') {
     const id = unit.modelId;
     const isBassAmp = id.includes('svt') || id.includes('b15');
@@ -505,16 +516,21 @@ function buildUnitDspNode(
     lfoGain.gain.value = 0.0015 + tone * 0.0055;
     const fb = ctx.createGain();
     fb.gain.value = Math.min(0.65, level * 0.42);
+    const antiAlias = ctx.createBiquadFilter();
+    antiAlias.type = 'lowpass';
+    antiAlias.frequency.value = oversampling === 'hq4x' ? 16500 : 11800;
+    antiAlias.Q.value = 0.707;
     lfo.connect(lfoGain);
     lfoGain.connect(delay.delayTime);
     lfo.start();
     input.connect(delay);
     delay.connect(fb);
     fb.connect(delay);
-    delay.connect(wetGain);
+    delay.connect(antiAlias);
+    antiAlias.connect(wetGain);
     wetGain.connect(output);
     oscToStop.push(lfo);
-    disposables.push(delay, lfo, lfoGain, fb);
+    disposables.push(delay, lfo, lfoGain, fb, antiAlias);
   } else if (arch === 'delay') {
     const delay = ctx.createDelay(1.6);
     delay.delayTime.value = tempoDelaySeconds(bpm, primary, mode);
@@ -710,6 +726,7 @@ export class FrankeinAudioEngine {
   private wetMasterGain: GainNode | null = null;
   private chainInput: GainNode | null = null;
   private chainOutput: GainNode | null = null;
+  private chainRebuildGain: GainNode | null = null;
   private preOutputBus: GainNode | null = null;
   private monoBelowBypassGain: GainNode | null = null;
   private monoBelowActiveGain: GainNode | null = null;
@@ -774,6 +791,8 @@ export class FrankeinAudioEngine {
     this.wetMasterGain = ctx.createGain();
     this.chainInput = ctx.createGain();
     this.chainOutput = ctx.createGain();
+    this.chainRebuildGain = ctx.createGain();
+    this.chainRebuildGain.gain.value = 1;
     this.preOutputBus = ctx.createGain();
 
     // Mono-Below low-end guard stage (mono-summed lowpass + stereo highpass)
@@ -816,7 +835,8 @@ export class FrankeinAudioEngine {
 
     this.preChainBus.connect(this.chainInput);
     this.chainInput.connect(this.chainOutput);
-    this.chainOutput.connect(this.wetMasterGain);
+    this.chainOutput.connect(this.chainRebuildGain);
+    this.chainRebuildGain.connect(this.wetMasterGain);
     this.wetMasterGain.connect(this.preOutputBus);
 
     // Mono-Below Guard Routing -> Output Trim -> Brickwall Limiter -> Analyser -> Dest
@@ -893,7 +913,7 @@ export class FrankeinAudioEngine {
     oversampling: OversamplingMode,
     bpm: number,
   ): void {
-    if (!this.ctx || !this.chainInput || !this.chainOutput) return;
+    if (!this.ctx || !this.chainInput || !this.chainOutput || !this.chainRebuildGain) return;
 
     const customSig = Object.values(this.lastCustomMap)
       .map(
@@ -925,6 +945,11 @@ export class FrankeinAudioEngine {
     if (this.chainSignature === nextSig) return;
     this.chainSignature = nextSig;
 
+    const now = this.ctx.currentTime;
+    this.chainRebuildGain.gain.cancelScheduledValues(now);
+    this.chainRebuildGain.gain.setValueAtTime(this.chainRebuildGain.gain.value, now);
+    this.chainRebuildGain.gain.linearRampToValueAtTime(0.001, now + 0.01);
+
     try {
       this.chainInput.disconnect();
     } catch {
@@ -947,6 +972,7 @@ export class FrankeinAudioEngine {
       this.unitNodes.push(node);
     }
     prev.connect(this.chainOutput);
+    this.chainRebuildGain.gain.linearRampToValueAtTime(1.0, now + 0.028);
   }
 
   public async setSourceMode(mode: AudioSourceMode): Promise<{ ok: boolean; error?: string }> {
@@ -1134,7 +1160,7 @@ export class FrankeinAudioEngine {
         : this.smoothedVuDb + (targetDb - this.smoothedVuDb) * 0.14;
 
     const os = this.lastCpuState.effectiveOversampling;
-    const baseLatency = os === 'hq4x' ? 0.8 : 0.4;
+    const baseLatency = os === 'hq4x' ? 1.4 : 0.7;
     const jitter = this.sourceMode !== 'off' ? Math.sin(performance.now() * 0.004) * 1.5 : 0;
     const cpuPercent = Math.max(6, Math.min(99, Math.round(this.lastCpuState.cpuPercent + jitter)));
 
@@ -1145,7 +1171,7 @@ export class FrankeinAudioEngine {
       cpuWarning: cpuPercent >= 85,
       effectiveOversampling: os,
       autoShedActive: this.lastCpuState.autoShedActive,
-      latencyMs: baseLatency,
+      latencyMs: baseLatency + Math.min(3.5, this.unitNodes.length * 0.11),
       limiterGrDb: this.limiter ? this.limiter.getGainReductionDb() : 0,
       audioRunning: this.sourceMode !== 'off',
       sourceMode: this.sourceMode,

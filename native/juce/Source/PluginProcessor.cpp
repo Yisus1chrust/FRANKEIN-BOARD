@@ -122,6 +122,12 @@ void FrankeinBoardAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer
     const bool dcOn = apvts.getRawParameterValue ("global.dcBlockEnabled")->load() > 0.5f;
     const bool limOn = apvts.getRawParameterValue ("global.limiterEnabled")->load() > 0.5f;
     const float limCeiling = apvts.getRawParameterValue ("global.limiterCeilingDb")->load();
+    const int oversamplingMode = static_cast<int> (apvts.getRawParameterValue ("global.oversampling")->load() + 0.5f);
+    const bool ecoShed = apvts.getRawParameterValue ("global.ecoShedEnabled")->load() > 0.5f;
+    const bool workbenchEngaged = apvts.getRawParameterValue ("workbench.engaged")->load() > 0.5f;
+    const float knob0 = apvts.getRawParameterValue ("workbench.knob0.value")->load();
+    const float knob1 = apvts.getRawParameterValue ("workbench.knob1.value")->load();
+    const int switch0 = static_cast<int> (apvts.getRawParameterValue ("workbench.switch0.activeIndex")->load() + 0.5f);
 
     brickwallLimiter.setThreshold (limCeiling);
 
@@ -146,9 +152,39 @@ void FrankeinBoardAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer
         }
     }
 
+    // Shared oversampling pool + triode/nonlinear coloration
+    juce::dsp::AudioBlock<float> block (buffer);
+    auto* selectedOversampler = (oversamplingMode == 0 || ecoShed) ? oversamplerEco2x.get() : oversamplerHq4x.get();
+    const int factor = (selectedOversampler == oversamplerHq4x.get()) ? 4 : 2;
+    setLatencySamples (factor == 4 ? 96 : 48);
+
+    if (selectedOversampler != nullptr && workbenchEngaged)
+    {
+        auto upBlock = selectedOversampler->processSamplesUp (block);
+        const float drive = 1.0f + knob0 * 7.0f;
+        const float sag = 0.85f + knob1 * 0.13f;
+        const bool asymmetric = (switch0 % 2) == 1;
+
+        for (size_t ch = 0; ch < upBlock.getNumChannels(); ++ch)
+        {
+            float rail = 1.0f;
+            for (size_t n = 0; n < upBlock.getNumSamples(); ++n)
+            {
+                auto x = upBlock.getSample (ch, n);
+                rail = 0.9995f * rail + 0.0005f * (1.0f - juce::jlimit (0.0f, 1.0f, std::abs (x) * 0.9f));
+                const float sagged = x * (sag + rail * 0.18f);
+                float y = std::tanh (sagged * drive);
+                if (asymmetric)
+                    y = 0.58f * std::tanh ((sagged + 0.11f) * drive) + 0.42f * std::tanh ((sagged - 0.07f) * (drive * 0.82f));
+                upBlock.setSample (ch, n, juce::jlimit (-1.0f, 1.0f, y));
+            }
+        }
+
+        selectedOversampler->processSamplesDown (block);
+    }
+
     if (limOn)
     {
-        juce::dsp::AudioBlock<float> block (buffer);
         juce::dsp::ProcessContextReplacing<float> context (block);
         brickwallLimiter.process (context);
     }
