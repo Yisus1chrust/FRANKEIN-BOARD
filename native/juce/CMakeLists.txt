@@ -30,7 +30,9 @@ juce_add_plugin(FrankeinBoard
     PLUGIN_CODE FrkB
     FORMATS VST3 AU Standalone
     PRODUCT_NAME "FRANKEIN-BOARD"
+    NEEDS_WEB_BROWSER TRUE
 )
+
 
 target_sources(FrankeinBoard
     PRIVATE
