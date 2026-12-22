@@ -51,6 +51,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxinerama-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libcurl4-openssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+                    pkg-config --cflags gtk+-3.0
 
       - name: WebView2 SDK
         if: runner.os == 'Windows'
@@ -94,7 +95,13 @@ jobs:
             echo "::warning::Missing required macOS signing secrets: $missing"
           fi
 
-      - name: Sign, notarize and build macOS installer
+            - name: Require macOS signing secrets on release tags
+                  if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v') && steps.macos_signing.outputs.signing_ready != 'true'
+                  run: |
+                    echo "::error::Release/tag builds require all macOS signing secrets. Missing: ${{ steps.macos_signing.outputs.missing }}"
+                    exit 1
+          
+               -   name: Sign, notarize and build macOS installer
         if: runner.os == 'macOS' && steps.macos_signing.outputs.signing_ready == 'true'
         env:
           MACOS_CERTS_P12_BASE64: ${{ secrets.MACOS_CERTS_P12_BASE64 }}
