@@ -17,6 +17,9 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+file(GLOB_RECURSE WEBUI_FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../dist/*")
+juce_add_binary_data(FrankeinBoardWebUI SOURCES ${WEBUI_FILES})
+
 juce_add_plugin(FrankeinBoard
     COMPANY_NAME "Modular Sound Technologies"
     BUNDLE_ID "com.modularsoundtech.frankeinboard"
@@ -51,6 +54,7 @@ target_compile_definitions(FrankeinBoard
 
 target_link_libraries(FrankeinBoard
     PRIVATE
+        FrankeinBoardWebUI
         juce::juce_audio_utils
         juce::juce_dsp
         juce::juce_gui_extra

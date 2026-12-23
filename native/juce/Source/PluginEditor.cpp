@@ -1,5 +1,8 @@
 #include "PluginEditor.h"
-#include <array>
+#include "BinaryData.h"
+#include <cstddef>
+#include <optional>
+#include <vector>
 
 namespace ModularSoundTech
 {
@@ -15,34 +18,42 @@ FrankeinBoardAudioProcessorEditor::FrankeinBoardAudioProcessorEditor (
 
 #if JUCE_WEB_BROWSER
     auto options = juce::WebBrowserComponent::Options {}
+                       .withResourceProvider(
+                           [] (const juce::String& url) -> std::optional<juce::WebBrowserComponent::Resource>
+                           {
+                               auto path = juce::URL (url).getSubPath();
+                               if (path.isEmpty() || path == "/")
+                                   path = "/index.html";
+
+                               if (path.startsWithChar ('/'))
+                                   path = path.substring (1);
+
+                               auto name = path.replaceCharacters (".-/", "___");
+                               int dataSize = 0;
+                               const char* data = BinaryData::getNamedResource (name.toRawUTF8(), dataSize);
+
+                               if (data == nullptr)
+                                   return std::nullopt;
+
+                               juce::String mime = "text/plain";
+                               if (path.endsWithIgnoreCase (".html")) mime = "text/html";
+                               else if (path.endsWithIgnoreCase (".js") || path.endsWithIgnoreCase (".mjs")) mime = "application/javascript";
+                               else if (path.endsWithIgnoreCase (".css")) mime = "text/css";
+                               else if (path.endsWithIgnoreCase (".json")) mime = "application/json";
+                               else if (path.endsWithIgnoreCase (".png")) mime = "image/png";
+                               else if (path.endsWithIgnoreCase (".svg")) mime = "image/svg+xml";
+
+                               return juce::WebBrowserComponent::Resource {
+                                   std::vector<std::byte> (reinterpret_cast<const std::byte*> (data),
+                                                           reinterpret_cast<const std::byte*> (data) + dataSize),
+                                   mime
+                               };
+                           },
+                           "juce://localhost")
                        .withKeepPageLoadedWhenBrowserIsHidden();
+
     webView = std::make_unique<juce::WebBrowserComponent> (options);
-
-    const auto exeDir = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
-    const auto projectDir = exeDir.getParentDirectory().getParentDirectory();
-    const std::array<juce::File, 6> candidates {
-        exeDir.getChildFile ("dist/index.html"),
-        exeDir.getChildFile ("web-ui/index.html"),
-        projectDir.getChildFile ("dist/index.html"),
-        projectDir.getChildFile ("../dist/index.html"),
-        juce::File::getCurrentWorkingDirectory().getChildFile ("dist/index.html"),
-        juce::File::getCurrentWorkingDirectory().getChildFile ("../dist/index.html")
-    };
-
-    bool loaded = false;
-    for (const auto& file : candidates)
-    {
-        if (file.existsAsFile())
-        {
-            webView->goToURL (juce::URL (file).toString (true));
-            loaded = true;
-            break;
-        }
-    }
-
-    if (! loaded)
-        webView->goToURL ("http://127.0.0.1:3000");
-
+    webView->goToURL ("juce://localhost/index.html");
     addAndMakeVisible (*webView);
 #endif
 }
