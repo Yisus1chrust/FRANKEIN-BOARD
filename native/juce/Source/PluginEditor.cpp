@@ -21,14 +21,13 @@ FrankeinBoardAudioProcessorEditor::FrankeinBoardAudioProcessorEditor (
                        .withResourceProvider(
                            [] (const juce::String& url) -> std::optional<juce::WebBrowserComponent::Resource>
                            {
-                               auto path = juce::URL (url).getSubPath();
-                               if (path.isEmpty() || path == "/")
-                                   path = "/index.html";
+                               // Get filename only - JUCE juce_add_binary_data names by filename, not full path
+                               auto filename = url.fromLastOccurrenceOf ("/", false, false);
+                               if (filename.isEmpty())
+                                   filename = "index.html";
 
-                               if (path.startsWithChar ('/'))
-                                   path = path.substring (1);
-
-                               auto name = path.replaceCharacters (".-/", "___");
+                               // Convert filename to BinaryData name: replace non-alphanum with underscore
+                               auto name = filename.replaceCharacters (".-", "__");
                                int dataSize = 0;
                                const char* data = BinaryData::getNamedResource (name.toRawUTF8(), dataSize);
 
@@ -36,12 +35,12 @@ FrankeinBoardAudioProcessorEditor::FrankeinBoardAudioProcessorEditor (
                                    return std::nullopt;
 
                                juce::String mime = "text/plain";
-                               if (path.endsWithIgnoreCase (".html")) mime = "text/html";
-                               else if (path.endsWithIgnoreCase (".js") || path.endsWithIgnoreCase (".mjs")) mime = "application/javascript";
-                               else if (path.endsWithIgnoreCase (".css")) mime = "text/css";
-                               else if (path.endsWithIgnoreCase (".json")) mime = "application/json";
-                               else if (path.endsWithIgnoreCase (".png")) mime = "image/png";
-                               else if (path.endsWithIgnoreCase (".svg")) mime = "image/svg+xml";
+                               if (filename.endsWithIgnoreCase (".html")) mime = "text/html";
+                               else if (filename.endsWithIgnoreCase (".js") || filename.endsWithIgnoreCase (".mjs")) mime = "application/javascript";
+                               else if (filename.endsWithIgnoreCase (".css")) mime = "text/css";
+                               else if (filename.endsWithIgnoreCase (".json")) mime = "application/json";
+                               else if (filename.endsWithIgnoreCase (".png")) mime = "image/png";
+                               else if (filename.endsWithIgnoreCase (".svg")) mime = "image/svg+xml";
 
                                return juce::WebBrowserComponent::Resource {
                                    std::vector<std::byte> (reinterpret_cast<const std::byte*> (data),
