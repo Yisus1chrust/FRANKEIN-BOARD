@@ -17,7 +17,10 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-file(GLOB_RECURSE WEBUI_FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../dist/*")
+file(GLOB_RECURSE WEBUI_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../../dist/*")
+if(WEBUI_FILES STREQUAL "")
+    message(FATAL_ERROR "dist/ is empty. Run npm run build before configuring JUCE targets.")
+endif()
 juce_add_binary_data(FrankeinBoardWebUI SOURCES ${WEBUI_FILES})
 
 juce_add_plugin(FrankeinBoard
@@ -34,6 +37,7 @@ juce_add_plugin(FrankeinBoard
     FORMATS VST3 AU Standalone
     PRODUCT_NAME "FRANKEIN-BOARD"
     NEEDS_WEB_BROWSER TRUE
+    NEEDS_WEBVIEW2 TRUE
 )
 
 
@@ -48,6 +52,7 @@ target_sources(FrankeinBoard
 target_compile_definitions(FrankeinBoard
     PUBLIC
         JUCE_WEB_BROWSER=1
+        JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
 )
