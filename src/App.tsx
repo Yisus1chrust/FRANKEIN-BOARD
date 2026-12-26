@@ -47,6 +47,7 @@ declare global {
       setParameter?: (apvtsId: string, value: number, smoothingMs?: number) => void;
       syncState?: (payload: string) => void;
     };
+    __FRANKEIN_NATIVE_METERS__?: { rms: number; peak: number; gr: number; latencyMs: number; t: number };
     __FRANKEIN_WEB__?: {
       applyPreset?: (preset: FrankeinBoardPreset) => void;
       getPreset?: () => FrankeinBoardPreset;
@@ -137,6 +138,7 @@ export default function App() {
     audioEngine.getTelemetry(),
   );
   const apvtsPrevRef = useRef<Record<string, number>>({});
+  const nativeVuRef = useRef(-24);
 
   const customPedalsById = useMemo<Record<string, CustomPedalDefinition>>(() => {
     const map: Record<string, CustomPedalDefinition> = {
@@ -185,7 +187,32 @@ export default function App() {
   useEffect(() => {
     const map = buildApvtsMap(rig, workbench);
     const bridge = window.__JUCE__;
-    bridge?.syncState?.(JSON.stringify({ rig, workbench, apvts: map }));
+    if (bridge?.syncState) {
+      // Self-contained rig for the native engine: embed every mounted custom pedal definition and
+      // resolve each unit's catalog archetype (the native DSP has no copy of the TS catalog).
+      const embedded: Record<string, CustomPedalDefinition> = { ...(rig.embeddedCustomPedals ?? {}) };
+      for (const unit of rig.chain) {
+        if (unit.modelId.startsWith('custom:')) {
+          const cid = unit.modelId.slice('custom:'.length);
+          if (customPedalsById[cid]) embedded[cid] = customPedalsById[cid];
+        }
+      }
+      const archetypes: Record<string, string> = {};
+      const addArch = (id: string) => {
+        const m = CATALOG_BY_ID[id];
+        if (m) archetypes[id] = m.archetype;
+      };
+      rig.chain.forEach((u) => addArch(u.modelId));
+      Object.values(embedded).forEach((def) => {
+        def.assignedKnobs.forEach((k) => k && addArch(k.sourceModelId));
+        def.assignedSwitches.forEach((sw) => sw && addArch(sw.sourceModelId));
+      });
+      const hostRig: FrankeinBoardPreset = {
+        ...rig,
+        embeddedCustomPedals: Object.keys(embedded).length > 0 ? embedded : rig.embeddedCustomPedals,
+      };
+      bridge.syncState(JSON.stringify({ rig: hostRig, workbench, apvts: map, archetypes }));
+    }
     if (bridge?.setParameter) {
       for (const [id, value] of Object.entries(map)) {
         if (apvtsPrevRef.current[id] !== value) {
@@ -194,7 +221,7 @@ export default function App() {
       }
     }
     apvtsPrevRef.current = map;
-  }, [rig, workbench]);
+  }, [rig, workbench, customPedalsById]);
 
   useEffect(() => {
     window.__FRANKEIN_WEB__ = {
@@ -211,7 +238,26 @@ export default function App() {
   // Poll VU meter, CPU usage, and limiter gain reduction
   useEffect(() => {
     const id = window.setInterval(() => {
-      setTelemetry(audioEngine.getTelemetry());
+      const t = audioEngine.getTelemetry();
+      // Inside the JUCE plugin the meters show the native post-DSP output, not browser demo audio.
+      const nm = window.__FRANKEIN_NATIVE_METERS__;
+      if (nm && Date.now() - nm.t < 1000) {
+        const targetDb = nm.rms > 1e-5 ? Math.max(-24, Math.min(3, 20 * Math.log10(nm.rms) + 9)) : -24;
+        nativeVuRef.current =
+          targetDb > nativeVuRef.current
+            ? nativeVuRef.current + (targetDb - nativeVuRef.current) * 0.35
+            : nativeVuRef.current + (targetDb - nativeVuRef.current) * 0.14;
+        setTelemetry({
+          ...t,
+          vuDb: nativeVuRef.current,
+          peakLinear: nm.peak,
+          limiterGrDb: nm.gr,
+          latencyMs: nm.latencyMs,
+          audioRunning: true,
+        });
+        return;
+      }
+      setTelemetry(t);
     }, 65);
     return () => window.clearInterval(id);
   }, []);
