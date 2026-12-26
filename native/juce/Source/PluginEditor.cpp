@@ -2,6 +2,8 @@
 #include "BinaryData.h"
 #include <cstddef>
 #include <optional>
+#include "FrankeinBridgeScript.h"
+#include <cmath>
 #include <vector>
 
 namespace
@@ -93,53 +95,165 @@ std::optional<juce::WebBrowserComponent::Resource> serveEmbeddedWebUI (const juc
 }
 } // namespace
 
+#if JUCE_MAC
+namespace ModularSoundTech { void frankeinPrepareMacWebView (juce::Component& browser, juce::Colour bg); }
+#endif
+
+namespace
+{
+juce::String toFixed (float v, int decimals)
+{
+    return std::isfinite (v) ? juce::String (v, decimals) : juce::String ("0");
+}
+} // namespace
+
 namespace ModularSoundTech
 {
-FrankeinBoardAudioProcessorEditor::FrankeinBoardAudioProcessorEditor (
-    FrankeinBoardAudioProcessor& p)
+#if JUCE_WEB_BROWSER
+class FrankeinBoardAudioProcessorEditor::WebView final : public juce::WebBrowserComponent
+{
+public:
+    WebView (FrankeinBoardAudioProcessorEditor& o, const Options& opts) : WebBrowserComponent (opts), owner (o) {}
+    void pageFinishedLoading (const juce::String&) override { owner.pageLoaded(); }
+
+private:
+    FrankeinBoardAudioProcessorEditor& owner;
+};
+#endif
+
+FrankeinBoardAudioProcessorEditor::FrankeinBoardAudioProcessorEditor (FrankeinBoardAudioProcessor& p)
     : AudioProcessorEditor (&p), processorRef (p)
 {
-    aspectConstrainer.setFixedAspectRatio (16.0 / 9.0);
-    aspectConstrainer.setSizeLimits (960, 540, 2560, 1440);
-    setConstrainer (&aspectConstrainer);
-    setResizable (true, true);
-    setSize (1280, 720);
+    setOpaque (true);
 
 #if JUCE_WEB_BROWSER
     auto options = juce::WebBrowserComponent::Options {}
                        .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
                        .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2 {}
                                                     .withUserDataFolder (juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                                                             .getChildFile ("FrankeinBoard.WebView2")))
+                                                                             .getChildFile ("FrankeinBoard.WebView2"))
+                                                    .withBackgroundColour (pageBackground()))
                        .withKeepPageLoadedWhenBrowserIsHidden()
+                       .withNativeIntegrationEnabled()
+                       .withUserScript (frankeinBridgeScript)
+                       .withEventListener ("frankeinSync", [this] (const juce::var& v) { processorRef.handleBridgeEvent ("frankeinSync", v); })
+                       .withEventListener ("frankeinSetParameter", [this] (const juce::var& v) { processorRef.handleBridgeEvent ("frankeinSetParameter", v); })
+                       .withEventListener ("frankeinReady", [this] (const juce::var& v) { uiAcknowledged = processorRef.handleBridgeEvent ("frankeinReady", v); })
                        .withResourceProvider ([] (const juce::String& path) { return serveEmbeddedWebUI (path); });
 
-    webView = std::make_unique<juce::WebBrowserComponent> (options);
-    webView->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
-    addAndMakeVisible (*webView);
+    webView = std::make_unique<WebView> (*this, options);
+    addAndMakeVisible (*webView); // attached and visible from the first frame, not on first resize
 #endif
+
+    aspectConstrainer.setFixedAspectRatio (16.0 / 9.0);
+    aspectConstrainer.setSizeLimits (960, 540, 2560, 1440);
+    setConstrainer (&aspectConstrainer);
+    setResizable (true, true);
+    setSize (1280, 720);
+    layoutWebView();
+
+#if JUCE_WEB_BROWSER
+   #if JUCE_MAC
+    frankeinPrepareMacWebView (*webView, pageBackground());
+   #endif
+    webView->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
+#endif
+
+    startTimerHz (30);
 }
 
-FrankeinBoardAudioProcessorEditor::~FrankeinBoardAudioProcessorEditor() = default;
+FrankeinBoardAudioProcessorEditor::~FrankeinBoardAudioProcessorEditor()
+{
+    stopTimer();
+}
 
 void FrankeinBoardAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour::fromRGB (16, 20, 27));
+    g.fillAll (pageBackground());
 #if ! JUCE_WEB_BROWSER
     g.setColour (juce::Colour::fromRGB (247, 244, 236));
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-    g.drawFittedText ("FRANKEIN-BOARD // MODULAR SOUND TECHNOLOGIES",
-                      getLocalBounds().reduced (24),
-                      juce::Justification::centred,
-                      1);
+    g.drawFittedText ("FRANKEIN-BOARD // MODULAR SOUND TECHNOLOGIES", getLocalBounds().reduced (24),
+                      juce::Justification::centred, 1);
 #endif
 }
 
 void FrankeinBoardAudioProcessorEditor::resized()
 {
+    layoutWebView();
+}
+
+void FrankeinBoardAudioProcessorEditor::layoutWebView()
+{
 #if JUCE_WEB_BROWSER
-    if (webView != nullptr)
-        webView->setBounds (getLocalBounds());
+    if (webView == nullptr)
+        return;
+    webView->setBounds (getLocalBounds());
+    if (! webView->isVisible())
+        webView->setVisible (true);
+#endif
+}
+
+void FrankeinBoardAudioProcessorEditor::pageLoaded()
+{
+    pageHasLoaded = true;
+    uiAcknowledged = false; // a (re)load needs a fresh hydration
+    tryHydrate();
+}
+
+void FrankeinBoardAudioProcessorEditor::tryHydrate()
+{
+#if JUCE_WEB_BROWSER
+    if (webView == nullptr)
+        return;
+    const auto rig = processorRef.getUiStateJson();
+    const bool authoritative = processorRef.hasAuthoritativeState();
+    const auto params = juce::JSON::toString (processorRef.makeUiParameterMap(), true);
+    processorRef.consumeUiRefreshRequest(); // this push already carries the latest values
+    webView->evaluateJavascript ("window.__FRANKEIN_BRIDGE__ && window.__FRANKEIN_BRIDGE__.__hydrate("
+                                 + (rig.isNotEmpty() ? rig : juce::String ("null")) + ","
+                                 + params + "," + (authoritative ? "true" : "false") + ");");
+#endif
+}
+
+void FrankeinBoardAudioProcessorEditor::pushHostRefresh()
+{
+#if JUCE_WEB_BROWSER
+    webView->evaluateJavascript ("window.__FRANKEIN_BRIDGE__ && window.__FRANKEIN_BRIDGE__.__applyHost("
+                                 + juce::JSON::toString (processorRef.makeUiParameterMap(), true) + ");");
+#endif
+}
+
+void FrankeinBoardAudioProcessorEditor::pushMeters()
+{
+#if JUCE_WEB_BROWSER
+    const auto m = processorRef.readMeters();
+    juce::String js;
+    js << "window.__FRANKEIN_NATIVE_METERS__={rms:" << toFixed (m.rms, 7)
+       << ",peak:" << toFixed (m.peak, 7)
+       << ",gr:" << toFixed (m.grDb, 2)
+       << ",latencyMs:" << toFixed (m.latencyMs, 3)
+       << ",t:Date.now()};";
+    webView->evaluateJavascript (js);
+#endif
+}
+
+void FrankeinBoardAudioProcessorEditor::timerCallback()
+{
+#if JUCE_WEB_BROWSER
+    ++ticks;
+    if (! uiAcknowledged)
+    {
+        // Retry every ~100 ms until the page acknowledges; after 1 s try even without a load callback.
+        if ((pageHasLoaded || ticks > 30) && (ticks % 3) == 0)
+            tryHydrate();
+        return;
+    }
+
+    if ((ticks % 2) == 0 && processorRef.consumeUiRefreshRequest())
+        pushHostRefresh();
+
+    pushMeters();
 #endif
 }
 } // namespace ModularSoundTech
