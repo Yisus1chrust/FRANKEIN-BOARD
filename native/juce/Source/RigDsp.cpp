@@ -339,28 +339,38 @@ juce::AudioBuffer<float> makeCabinetIR (int flavour, int mic)
     flavour = juce::jlimit (0, 3, flavour);
     mic = juce::jlimit (0, 2, mic);
 
-    static const float tauMs[]  = { 2.5f, 2.0f, 1.5f, 3.5f };
-    static const float hpHz[]   = { 80.0f, 90.0f, 100.0f, 45.0f };
-    static const float resHz[]  = { 110.0f, 120.0f, 140.0f, 70.0f };
-    static const float presHz[] = { 2500.0f, 2800.0f, 3200.0f, 1800.0f };
-    static const float lpHz[]   = { 5000.0f, 5500.0f, 6500.0f, 3500.0f };
-    static const float micDecay[] = { 1.0f, 1.5f, 2.5f };
+    // Analytic guitar-cab model applied to a Dirac (+ short diffuse room tail) in the time domain:
+    //   2nd-order HPF ~80 Hz, low cone resonance, 400 Hz box scoop, broad presence peak ~3 kHz,
+    //   4th-order (24 dB/oct) Butterworth roll-off above ~6 kHz plus a cone-breakup notch, ~50 ms room tail.
+    static const float hpHz[]   = { 80.0f, 85.0f, 95.0f, 70.0f };
+    static const float resHz[]  = { 110.0f, 120.0f, 140.0f, 90.0f };
+    static const float presHz[] = { 3000.0f, 2800.0f, 3300.0f, 2500.0f };
+    static const float lpHz[]   = { 6000.0f, 5500.0f, 6500.0f, 4500.0f };
+    static const float micPresDb[] = { 6.0f, 4.0f, 1.5f };   // on-axis cap .. off-axis edge
+    static const float micLpMul[]  = { 1.0f, 0.85f, 0.7f };
+    static const float micTail[]   = { 0.02f, 0.035f, 0.06f }; // close .. room-ish
 
     juce::AudioBuffer<float> ir (1, len);
     auto* x = ir.getWritePointer (0);
     juce::Random rng (1234 + flavour * 7 + mic);
-    const double tau = tauMs[flavour] * micDecay[mic] * 0.001 * irRate;
+    const double tailTau = 0.0115 * irRate; // exp(-t/tau): -60 dB at ~80 ms, ~-38 dB at 50 ms
+    const int preDelay = 24;                // first reflection ~0.5 ms after the direct sound
     for (int n = 0; n < len; ++n)
-        x[n] = (n == 0 ? 1.0f : 0.0f) + (rng.nextFloat() * 2.0f - 1.0f) * 0.12f * (float) std::exp (-(double) n / tau);
+    {
+        const double tail = n >= preDelay ? std::exp (-(double) (n - preDelay) / tailTau) : 0.0;
+        x[n] = (n == 0 ? 1.0f : 0.0f) + (rng.nextFloat() * 2.0f - 1.0f) * micTail[mic] * (float) tail;
+    }
 
-    Biquad stages[7];
-    stages[0].highPass (irRate, hpHz[flavour], 0.9);
+    const double lp = lpHz[flavour] * micLpMul[mic];
+    Biquad stages[8];
+    stages[0].highPass (irRate, hpHz[flavour], 0.7071);
     stages[1].peak (irRate, resHz[flavour], 1.4, 5.0);
-    stages[2].peak (irRate, 400.0, 0.8, flavour == 2 ? -2.0 : -5.0);
-    stages[3].peak (irRate, presHz[flavour], 1.2, mic == 0 ? 6.0 : mic == 1 ? 3.0 : 0.5);
-    stages[4].lowPass (irRate, lpHz[flavour] * (mic == 2 ? 0.8 : 1.0), 0.8);
-    stages[5].lowPass (irRate, lpHz[flavour] * 1.15 * (mic == 2 ? 0.8 : 1.0), 0.7);
-    stages[6].peak (irRate, 6800.0, 2.0, -6.0);
+    stages[2].peak (irRate, 400.0, 0.8, flavour == 2 ? -2.5 : -5.0);
+    stages[3].peak (irRate, presHz[flavour], 0.9, micPresDb[mic]);
+    stages[4].lowPass (irRate, lp, 0.5412);   // 4th-order Butterworth = Q 0.5412 + Q 1.3066
+    stages[5].lowPass (irRate, lp, 1.3066);
+    stages[6].lowPass (irRate, lp * 1.6, 0.7071); // extra steepening well above the corner
+    stages[7].peak (irRate, 7500.0, 2.0, -8.0);
     for (int n = 0; n < len; ++n)
     {
         float s = x[n];
@@ -368,6 +378,9 @@ juce::AudioBuffer<float> makeCabinetIR (int flavour, int mic)
             s = b.process (s, 0);
         x[n] = s;
     }
+    // Fade the last 10 % so the truncated IR has no edge click.
+    for (int n = len - len / 10; n < len; ++n)
+        x[n] *= (float) (0.5 * (1.0 + std::cos (juce::MathConstants<double>::pi * (n - (len - len / 10)) / (len / 10))));
 
     // Loudness-match the IR: average magnitude across the guitar midrange = 0 dB, so engaging the cab changes
     // the tone, not the level (load with Normalise::no; JUCE's own normalisation lands around -18 dB).

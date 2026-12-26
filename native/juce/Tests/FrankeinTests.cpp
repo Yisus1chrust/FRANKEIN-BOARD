@@ -107,6 +107,34 @@ float peakAll (const juce::AudioBuffer<float>& b)
     return pk;
 }
 
+/** Pure sine at -16 dBFS through an already set-up processor; returns output RMS in dBFS (after kSkip). */
+float toneDb (FrankeinBoardAudioProcessor& p, double hz)
+{
+    p.refreshCabinets();
+    juce::Thread::sleep (300);
+    const int n = (int) (kSeconds * kRate);
+    juce::AudioBuffer<float> buf (2, n);
+    for (int i = 0; i < n; ++i)
+        for (int c = 0; c < 2; ++c)
+            buf.setSample (c, i, (float) (0.158 * std::sin (juce::MathConstants<double>::twoPi * hz * i / kRate)));
+    juce::MidiBuffer midi;
+    for (int pos = 0; pos < n; pos += kBlock)
+    {
+        juce::AudioBuffer<float> blk (buf.getArrayOfWritePointers(), 2, pos, juce::jmin (kBlock, n - pos));
+        p.processBlock (blk, midi);
+        if (pos == kBlock * 8)
+            juce::Thread::sleep (50);
+    }
+    return db (rms (buf));
+}
+
+float toneWith (const Setup& setup, double hz)
+{
+    auto p = makeProcessor();
+    setup (*p);
+    return toneDb (*p, hz);
+}
+
 /** Compare two renders; require an audible waveform change. */
 void compare (const juce::String& name, const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, float minChangeDb = -20.0f)
 {
@@ -268,6 +296,21 @@ int main()
         auto mic0 = renderWith ([&] (auto& p) { bridgeSync (p, rig); });
         auto mic2 = renderWith ([&] (auto& p) { bridgeSync (p, rig); bridgeSetParameter (p, "chain.0.mode", 2.0); });
         compare ("Cabinet mic mode 0 vs 2 (IR reload)", mic0, mic2, -30.0f);
+        // Tone test: per-frequency cab-on minus cab-bypassed gain. A real speaker cab must cut the fizz band hard.
+        const auto onSetup  = [&] (auto& p) { bridgeSync (p, rig); };
+        const auto offSetup = [&] (auto& p) { bridgeSync (p, rig); bridgeSetParameter (p, "chain.0.bypassed", 1.0); };
+        float gain[5];
+        const double freqs[5] = { 40.0, 440.0, 3000.0, 10000.0, 14000.0 };
+        juce::String line;
+        for (int k = 0; k < 5; ++k)
+        {
+            gain[k] = toneWith (onSetup, freqs[k]) - toneWith (offSetup, freqs[k]);
+            line << juce::String (freqs[k], 0) << " Hz " << juce::String (gain[k], 2) << " dB; ";
+        }
+        std::printf ("  cab on-vs-bypassed tone gains: %s\n", line.toRawUTF8());
+        check (-gain[3] >= 6.0f, "Cabinet 10 kHz tone on vs bypassed: delta " + juce::String (-gain[3], 2) + " dB (need >= 6)");
+        check (-gain[0] >= 6.0f, "Cabinet 40 Hz tone on vs bypassed (HPF): delta " + juce::String (-gain[0], 2) + " dB (need >= 6)");
+        check (gain[2] - gain[1] >= 3.0f, "Cabinet presence: 3 kHz vs 440 Hz tilt " + juce::String (gain[2] - gain[1], 2) + " dB (need >= 3)");
     }
 
     //== 5. Host automation (APVTS) changes the sound and is flagged for the UI =====================
